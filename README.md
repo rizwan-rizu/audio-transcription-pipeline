@@ -4,6 +4,8 @@ A small service that takes an audio file, transcribes it with timestamps per seg
 
 It uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper), which runs OpenAI's Whisper models on the CTranslate2 inference engine. No model training is involved. The work here is the pipeline around the model: input validation, long audio, concurrency, failures, and the shape of the output.
 
+**Measured result:** on a 2019 laptop CPU (Intel Core i5, 8 GB RAM), the `small` model reaches **2.7% word error rate** on a LibriSpeech sample, close to `medium` (2.5%), in about **a third of the processing time**. `medium` runs slower than real time on that machine. See [Results](#results).
+
 ```
 upload ──► validate (FFmpeg probe) ──► store ──► queue ──► worker ──► faster-whisper ──► post-process ──► store transcript
              │ bad input → 400/413       │ full → 429      │ holds a slot   │ VAD + 30s windows   │ clean text, confidence
@@ -157,6 +159,56 @@ python -m scripts.benchmark --models tiny base small medium
 
 Results go to `results/summary.md` and, per clip with reference and hypothesis side by side, `results/benchmark.csv`.
 
+## Results
+
+Measured on 1 December 2026 on an Intel Core i5-8257U (2019 MacBook Pro, 4 cores / 8 threads, 8 GB RAM), CPU only, int8, beam size 5, VAD on. Full output: [`results/summary.md`](results/summary.md).
+
+| Model | WER, LibriSpeech (20 clips) | WER, own recordings (10 clips) | Real-time factor | Processing per audio hour | Load time | Peak memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| tiny | 6.3% | 0.9% | 0.09 | 5 min | 1.1 s | 343 MB |
+| base | 3.9% | 0.6% | 0.14 | 9 min | 1.3 s | 399 MB |
+| small | 2.7% | 0.3% | 0.37 | 22 min | 3.8 s | 836 MB |
+| medium | 2.5% | 0.9% | 1.11 | 67 min | 9.4 s | 1,910 MB |
+
+Real-time factor and processing time are from the LibriSpeech set; the own-recording set ran at similar speed.
+
+**What this shows**
+
+- **`small` is the best accuracy-for-cost point on this hardware.** Going from `small` to `medium` cuts LibriSpeech WER from 2.7% to 2.5% but triples processing time and more than doubles memory. On a 20-clip sample, a 0.2-point difference is within noise.
+- **`medium` is slower than real time on a laptop CPU** (an hour of audio takes 67 minutes), so it only makes sense on a GPU.
+- **The own recordings scored better than LibriSpeech**, which I didn't expect. They are short, modern, scripted sentences read clearly in a quiet room; LibriSpeech is audiobook text with older vocabulary and more varied recording conditions. So the honest conclusion is that clear, scripted speech is easy for Whisper even with a non-American accent, not that accents are solved. Noise and unscripted speech are the harder test, and the next thing to measure. With 344 reference words, the differences between models on this set (0.3% vs 0.9%) are one error versus three.
+- **Numbers cost points.** One of `medium`'s errors was writing "2 cloves" where the reference said "two cloves", because WER here does not normalise numbers.
+
+**Latency on the sync endpoint.** `/v1/transcribe` accepts clips up to 2 minutes. At the measured real-time factors, a full 2-minute clip takes about 11 s on `tiny`, 17 s on `base`, 44 s on `small` and 133 s on `medium` on this machine. That is why `base` is the default: it keeps the synchronous path well under half a minute on modest hardware. `WHISPER_MODEL=small` is the better choice where accuracy matters more than response time, or on faster CPUs.
+
+### Cost: self-hosted vs a hosted API
+
+Published prices for recorded (non-streaming) transcription, checked on 1 December 2026:
+
+| Service | Price per audio hour | Source |
+| --- | ---: | --- |
+| AssemblyAI Universal-2 | $0.15 | [assemblyai.com/pricing](https://www.assemblyai.com/pricing) |
+| AssemblyAI STT-3.7 | $0.21 | [assemblyai.com/pricing](https://www.assemblyai.com/pricing) |
+| OpenAI gpt-transcribe | $0.27 ($0.0045/min) | [OpenAI model page](https://developers.openai.com/api/docs/models/gpt-transcribe) |
+| Deepgram Nova-3 (monolingual, pay as you go) | $0.29 ($0.0048/min) | [deepgram.com/pricing](https://deepgram.com/pricing) |
+| OpenAI whisper-1 (marked deprecated) | $0.36 ($0.006/min) | [OpenAI model page](https://developers.openai.com/api/docs/models/whisper-1) |
+
+Self-hosted cost per audio hour is roughly **real-time factor × server price per hour**, if the server is kept busy. Working backwards from the measured real-time factors, a server would have to cost less than this per hour to beat OpenAI's gpt-transcribe ($0.27 per audio hour), assuming it runs at the same speed as this laptop and is fully used:
+
+| Model | Real-time factor | Break-even server price |
+| --- | ---: | ---: |
+| tiny | 0.09 | $3.00 / hour |
+| base | 0.14 | $1.93 / hour |
+| small | 0.37 | $0.73 / hour |
+| medium | 1.11 | $0.24 / hour |
+
+The catch is utilisation: an API charges only for audio sent, while a server costs the same idle or busy. In practice:
+
+- **Use a hosted API** for low or spiky volume, when you'd rather not run infrastructure, or when you need features this service doesn't have (speaker labels, streaming, the vendors' newer models). I haven't measured the APIs' accuracy on these sets, so I'm not comparing them on WER.
+- **Self-host** when volume is steady enough to keep a server busy, when audio must not leave your infrastructure (recordings often contain personal data), or when you need control a vendor doesn't give, such as file-size limits or segment timestamps on every model.
+
+Prices change often; check the linked pages before relying on them.
+
 How the numbers are made fair:
 - Each model runs in its own process, so its memory figure isn't inflated by the model before it.
 - The model download is done before timing, so it isn't counted as load time; one warm-up transcription runs before timing starts.
@@ -194,3 +246,7 @@ How the numbers are made fair:
 ## Testing
 
 `pytest` runs in seconds without downloading a model: a fake transcriber stands in for Whisper, and test audio is generated (sine-wave WAVs, stereo, corrupt bytes, a text file renamed `.mp3`). The tests cover format validation, timestamp clean-up, SRT output, the job lifecycle, retries, giving up after the maximum attempts, crash recovery, back-pressure and the HTTP status codes. Model accuracy and speed are measured separately with the evaluation scripts (see Evaluation).
+
+## License
+
+[MIT](LICENSE). The LibriSpeech clips used for evaluation are CC BY 4.0 (see `eval/librispeech/SOURCE.md`); they are not included in this repository.
