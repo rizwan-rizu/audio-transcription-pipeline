@@ -1,0 +1,1 @@
+If the worker crashes halfway through a job, the job goes back into the queue when the service restarts. A job that keeps failing is marked as failed instead of being retried forever.

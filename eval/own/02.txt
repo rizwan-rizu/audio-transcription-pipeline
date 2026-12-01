@@ -1,0 +1,1 @@
+The service accepts an audio file, checks that it really contains audio, and then transcribes it in the background. You can poll the job to see how far it has got, and download the result when it's done.

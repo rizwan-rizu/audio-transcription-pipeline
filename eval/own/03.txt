@@ -1,0 +1,1 @@
+We deployed the new version on Tuesday evening. Most users didn't notice anything, but a small group saw timeouts when uploading large files, so we rolled back and added a limit on the upload size.

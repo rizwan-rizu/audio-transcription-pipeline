@@ -6,3 +6,12 @@ data/
 samples/*
 !samples/.gitkeep
 .DS_Store
+
+# evaluation audio (references and results are committed)
+eval/**/*.flac
+eval/**/*.m4a
+eval/**/*.wav
+eval/**/*.mp3
+eval/**/*.aiff
+eval/**/*.caf
+results/.*.json

@@ -1,0 +1,1 @@
+Honestly, I'm not sure that's the right approach. It works for small files, but I think we'll run into problems once several people upload at the same time. Can we test it under load first?
