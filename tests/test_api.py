@@ -11,7 +11,6 @@ pytest.importorskip("httpx")
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.api import create_app  # noqa: E402
-from app.audio import AudioInfo  # noqa: E402
 from app.errors import AudioTooLongError, InvalidAudioError  # noqa: E402
 from tests.conftest import FakeTranscriber, fake_probe, wait_for  # noqa: E402
 

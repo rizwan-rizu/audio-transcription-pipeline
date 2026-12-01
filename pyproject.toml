@@ -1,0 +1,10 @@
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+# pycodestyle errors and warnings, pyflakes, import order, and bugbear (likely bugs).
+select = ["E", "F", "W", "I", "B"]
+# B008 flags function calls in argument defaults, which is how FastAPI declares
+# File(...), Form(...) and Query(...) parameters.
+ignore = ["B008"]

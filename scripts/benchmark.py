@@ -147,8 +147,10 @@ def summarise(results: List[dict], hardware: str, language: str) -> str:
         f"- Run: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}",
         f"- Hardware: {hardware}",
         f"- faster-whisper {fw_version}; device `{first['device']}`, compute `{first['compute_type']}`, "
-        f"beam size {first['beam_size']}, VAD {'on' if first['vad_filter'] else 'off'}, language `{language}`",
-        "- RTF = processing time / audio length (lower is faster). WER is corpus-level: total errors / total reference words.",
+        f"beam size {first['beam_size']}, VAD {'on' if first['vad_filter'] else 'off'}, "
+        f"language `{language}`",
+        "- RTF = processing time / audio length (lower is faster). "
+        "WER is corpus-level: total errors / total reference words.",
         "",
         "## Accuracy and speed",
         "",
