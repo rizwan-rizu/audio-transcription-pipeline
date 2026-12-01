@@ -1,5 +1,8 @@
 # Transcription Service
 
+[![CI](https://github.com/rizwan-rizu/audio-transcription-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/rizwan-rizu/audio-transcription-pipeline/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A small service that takes an audio file, transcribes it with timestamps per segment, and returns a clean transcript for downstream use (JSON, SRT subtitles or plain text).
 
 It uses [faster-whisper](https://github.com/SYSTRAN/faster-whisper), which runs OpenAI's Whisper models on the CTranslate2 inference engine. No model training is involved. The work here is the pipeline around the model: input validation, long audio, concurrency, failures, and the shape of the output.
@@ -32,8 +35,9 @@ python transcribe.py samples/sample.aiff --format srt
 uvicorn app.api:create_app --factory --port 8000
 # open http://localhost:8000/docs for interactive API docs
 
-# Tests (no model download needed, the model is faked)
+# Tests (no model download needed, the model is faked) and lint
 pytest
+ruff check .
 ```
 
 ## API
@@ -246,6 +250,8 @@ How the numbers are made fair:
 ## Testing
 
 `pytest` runs in seconds without downloading a model: a fake transcriber stands in for Whisper, and test audio is generated (sine-wave WAVs, stereo, corrupt bytes, a text file renamed `.mp3`). The tests cover format validation, timestamp clean-up, SRT output, the job lifecycle, retries, giving up after the maximum attempts, crash recovery, back-pressure and the HTTP status codes. Model accuracy and speed are measured separately with the evaluation scripts (see Evaluation).
+
+GitHub Actions runs `ruff check .` and the full test suite on Python 3.10 and 3.12 for every push to `main` and every pull request (`.github/workflows/ci.yml`).
 
 ## License
 
