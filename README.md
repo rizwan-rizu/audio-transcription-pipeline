@@ -86,6 +86,10 @@ Errors always come back as `{"error": "<Type>", "detail": "<message>"}`: `400` u
 | `app/jobs.py` | Queue, workers, bounded concurrency, retries with backoff, crash recovery |
 | `app/api.py` | FastAPI routes and error-to-HTTP mapping |
 | `transcribe.py` | CLI using the same pipeline |
+| `scripts/benchmark.py` | Measures WER, speed and memory per model size (see Evaluation) |
+| `scripts/metrics.py` | Word error rate calculation |
+| `scripts/prepare_librispeech.py` | Picks a fixed, speaker-balanced LibriSpeech sample |
+| `eval/own/` | Reference passages for your own recordings |
 
 ## Design decisions
 
@@ -132,12 +136,41 @@ The code above runs on one machine. The states and rules stay the same at scale;
 
 **API.** The async job pattern shown here is the core: `POST` returns `202` and a job ID, the client polls or registers a **webhook** to be notified on completion. Add API-key or OAuth auth, an `Idempotency-Key` header so retried uploads don't create duplicate jobs, versioned routes (`/v1`), consistent error bodies, and the OpenAPI spec (already generated at `/docs`) as the contract.
 
+## Evaluation
+
+The tests check the pipeline logic with a fake model. Accuracy and speed of the real model are measured separately, on two sets:
+
+- **LibriSpeech test-clean**: 20 clips spread across speakers, from the standard public speech benchmark (CC BY 4.0). Clean read speech, so results can be compared with published figures.
+- **Own recordings**: 10 passages read on a laptop microphone, with a non-American accent. Closer to what a real user would upload.
+
+For each model size, `scripts/benchmark.py` records word error rate (WER), real-time factor (processing time ÷ audio length), model load time and peak memory.
+
+```bash
+# 1. LibriSpeech sample (download test-clean.tar.gz from https://www.openslr.org/12 and extract it)
+python -m scripts.prepare_librispeech ~/Downloads/LibriSpeech/test-clean
+
+# 2. Record eval/own/NN.txt as eval/own/NN.m4a (instructions in eval/own/README.md)
+
+# 3. Run
+python -m scripts.benchmark --models tiny base small medium
+```
+
+Results go to `results/summary.md` and, per clip with reference and hypothesis side by side, `results/benchmark.csv`.
+
+How the numbers are made fair:
+- Each model runs in its own process, so its memory figure isn't inflated by the model before it.
+- The model download is done before timing, so it isn't counted as load time; one warm-up transcription runs before timing starts.
+- The language is fixed to English, so language-detection mistakes don't mix into WER.
+- Text is normalised (case and punctuation) before comparing. Numbers are not, so "six" vs "6" counts as an error; the own-recording passages avoid digits for that reason.
+- WER is corpus-level (total errors ÷ total reference words), so long clips weigh more than short ones.
+
 ## Limitations and next steps
 
 - In-process queue and local disk: fine for one machine, but jobs can't be spread across servers (see above).
 - No speaker diarization. Next step: pyannote or WhisperX.
 - Word timestamps (`word_timestamps=true`) are approximate. For subtitle-grade word timing I'd add forced alignment (for example WhisperX's wav2vec2 alignment).
-- No accuracy evaluation yet. Next step: a small labelled set covering accents, noise and formats, tracking word error rate (WER) whenever the model or settings change.
+- The evaluation set is small (20 + 10 clips), so WER differences of a point or two between models aren't meaningful. Next step: a larger set with noisy audio and more accents, run whenever the model or settings change.
+- **Known trade-off: short clips can wait behind long jobs.** Sync requests and background jobs share the same transcription slots. With `WORKERS=1`, a long job holds the only slot, so a sync request waits up to 30 s and then gets `429`. I kept it this way because it keeps the hardware from being overloaded with one simple rule. The fix, if short clips matter more, is to reserve a slot for sync requests or give short work its own queue.
 - CPU-only by default. `WHISPER_DEVICE=cuda` with `WHISPER_COMPUTE_TYPE=float16` on a GPU machine, and `WHISPER_MODEL=small` or larger for better accuracy.
 - No auth on the API.
 - FFmpeg parses files from untrusted users. In production I'd restrict accepted formats to the ones actually needed and run decoding in an isolated worker.
@@ -160,4 +193,4 @@ The code above runs on one machine. The states and rules stay the same at scale;
 
 ## Testing
 
-`pytest` runs in seconds without downloading a model: a fake transcriber stands in for Whisper, and test audio is generated (sine-wave WAVs, stereo, corrupt bytes, a text file renamed `.mp3`). The tests cover format validation, timestamp clean-up, SRT output, the job lifecycle, retries, giving up after the maximum attempts, crash recovery, back-pressure and the HTTP status codes. Model accuracy is checked separately by running real recordings through the CLI.
+`pytest` runs in seconds without downloading a model: a fake transcriber stands in for Whisper, and test audio is generated (sine-wave WAVs, stereo, corrupt bytes, a text file renamed `.mp3`). The tests cover format validation, timestamp clean-up, SRT output, the job lifecycle, retries, giving up after the maximum attempts, crash recovery, back-pressure and the HTTP status codes. Model accuracy and speed are measured separately with the evaluation scripts (see Evaluation).
